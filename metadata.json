@@ -1,0 +1,6 @@
+{
+  "name": "Between Us",
+  "description": "Real-life conversation decks, honest questions, and everyday relationship dilemmas for two people.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

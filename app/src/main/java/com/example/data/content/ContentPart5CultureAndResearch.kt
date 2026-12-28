@@ -6,6 +6,7 @@ import com.example.data.model.ConversationScenario
 import com.example.data.model.ConversationStyle
 import com.example.data.model.ConversationTopic
 import com.example.data.model.ResearchContextCard
+import com.example.data.model.TalkAudience
 import com.example.ui.theme.CatAmber
 import com.example.ui.theme.CatEspresso
 
@@ -594,8 +595,29 @@ internal fun categoryEverydaySociety(): ConversationCategory = ConversationCateg
 )
 
 object ConversationLibrary {
+    private val audienceByCategoryId: Map<String, Set<TalkAudience>> = mapOf(
+        "romance" to setOf(TalkAudience.GENERAL, TalkAudience.BOYFRIEND, TalkAudience.GIRLFRIEND, TalkAudience.FEMALE_FRIEND, TalkAudience.MALE_FRIEND),
+        "intimacy" to setOf(TalkAudience.BOYFRIEND, TalkAudience.GIRLFRIEND, TalkAudience.HUSBAND, TalkAudience.WIFE),
+        "marriage" to setOf(TalkAudience.GENERAL, TalkAudience.BOYFRIEND, TalkAudience.GIRLFRIEND, TalkAudience.HUSBAND, TalkAudience.WIFE),
+        "friendships" to setOf(TalkAudience.GENERAL, TalkAudience.MALE_FRIEND, TalkAudience.FEMALE_FRIEND, TalkAudience.NEW_FRIEND),
+        "men_challenges" to setOf(TalkAudience.GENERAL, TalkAudience.BOYFRIEND, TalkAudience.HUSBAND, TalkAudience.MALE_FRIEND),
+        "women_challenges" to setOf(TalkAudience.GENERAL, TalkAudience.GIRLFRIEND, TalkAudience.WIFE, TalkAudience.FEMALE_FRIEND),
+        "family" to setOf(TalkAudience.GENERAL, TalkAudience.HUSBAND, TalkAudience.WIFE, TalkAudience.BOYFRIEND, TalkAudience.GIRLFRIEND),
+        "education" to setOf(TalkAudience.GENERAL, TalkAudience.MALE_FRIEND, TalkAudience.FEMALE_FRIEND, TalkAudience.NEW_FRIEND),
+        "career" to setOf(TalkAudience.GENERAL, TalkAudience.MALE_FRIEND, TalkAudience.FEMALE_FRIEND, TalkAudience.BOYFRIEND, TalkAudience.GIRLFRIEND),
+        "money" to setOf(TalkAudience.GENERAL, TalkAudience.BOYFRIEND, TalkAudience.GIRLFRIEND, TalkAudience.HUSBAND, TalkAudience.WIFE, TalkAudience.MALE_FRIEND),
+        "social_media" to setOf(TalkAudience.GENERAL, TalkAudience.BOYFRIEND, TalkAudience.GIRLFRIEND, TalkAudience.FEMALE_FRIEND, TalkAudience.MALE_FRIEND, TalkAudience.NEW_FRIEND),
+        "mental_health" to setOf(TalkAudience.GENERAL, TalkAudience.BOYFRIEND, TalkAudience.GIRLFRIEND, TalkAudience.HUSBAND, TalkAudience.WIFE, TalkAudience.MALE_FRIEND, TalkAudience.FEMALE_FRIEND),
+        "entertainment" to setOf(TalkAudience.GENERAL, TalkAudience.NEW_FRIEND, TalkAudience.BOYFRIEND, TalkAudience.GIRLFRIEND, TalkAudience.MALE_FRIEND, TalkAudience.FEMALE_FRIEND),
+        "society" to setOf(TalkAudience.GENERAL, TalkAudience.MALE_FRIEND, TalkAudience.FEMALE_FRIEND, TalkAudience.NEW_FRIEND, TalkAudience.HUSBAND, TalkAudience.WIFE),
+        "husband_affairs" to setOf(TalkAudience.HUSBAND),
+        "wife_affairs" to setOf(TalkAudience.WIFE)
+    )
+
     val categories: List<ConversationCategory> by lazy {
-        listOf(
+        val raw = listOf(
+            categoryHusbandAffairs(),
+            categoryWifeAffairs(),
             categoryRomance(),
             categoryIntimacy(),
             categoryMarriage(),
@@ -611,6 +633,18 @@ object ConversationLibrary {
             categoryFunny(),
             categoryEverydaySociety()
         )
+        raw.map { cat ->
+            val mappedAudiences = audienceByCategoryId[cat.id] ?: cat.audiences
+            val mappedTopics = cat.topics.map { t ->
+                val tAud = if (cat.id == "husband_affairs" || cat.id == "wife_affairs") mappedAudiences else mappedAudiences
+                t.copy(
+                    audiences = tAud,
+                    questions = t.questions.map { it.copy(audiences = tAud) },
+                    scenarios = t.scenarios.map { it.copy(audiences = tAud) }
+                )
+            }
+            cat.copy(audiences = mappedAudiences, topics = mappedTopics)
+        }.sortedBy { it.order }
     }
 
     val allTopics: List<ConversationTopic> by lazy {

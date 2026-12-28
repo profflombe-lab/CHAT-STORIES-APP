@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -26,12 +25,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -49,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -63,9 +65,12 @@ import com.example.R
 import com.example.data.model.ConversationCategory
 import com.example.data.model.ConversationStyle
 import com.example.data.model.ItemKind
+import com.example.data.model.TalkAudience
+import com.example.ui.components.AddCustomCardSheet
 import com.example.ui.components.QuestionListCard
 import com.example.ui.components.ScenarioDilemmaCard
 import com.example.ui.components.SensitivityNoticeBanner
+import com.example.ui.components.audienceIconFor
 import com.example.ui.components.categoryIconFor
 import com.example.ui.state.BetweenUsUiState
 
@@ -74,19 +79,29 @@ fun LibraryScreen(
     state: BetweenUsUiState,
     onSearchChange: (String) -> Unit,
     onStyleFilterToggle: (ConversationStyle) -> Unit,
+    onAudienceFilterSelect: (TalkAudience) -> Unit,
     onOpenCategory: (String) -> Unit,
     onToggleSave: (String, ItemKind) -> Unit,
     onToggleDiscussed: (String, ItemKind) -> Unit,
+    onAddCustomCard: (ItemKind, String, String, ConversationStyle, TalkAudience) -> Unit,
+    onFeedback: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val query = state.searchQuery.trim()
     val hasSearch = query.isNotBlank() || state.libraryStyleFilter != null
+    var showAddSheet by remember { mutableStateOf(false) }
 
-    val matchingQuestions = remember(query, state.libraryStyleFilter, state.allQuestions) {
+    val filteredCategories = remember(state.categories, state.libraryAudienceFilter) {
+        if (state.libraryAudienceFilter == TalkAudience.GENERAL) state.categories
+        else state.categories.filter { it.audiences.contains(state.libraryAudienceFilter) }
+    }
+
+    val matchingQuestions = remember(query, state.libraryStyleFilter, state.libraryAudienceFilter, state.allQuestions) {
         if (!hasSearch) emptyList()
         else {
             val lower = query.lowercase()
             state.allQuestions.filter { q ->
+                val audOk = state.libraryAudienceFilter == TalkAudience.GENERAL || q.audiences.contains(state.libraryAudienceFilter)
                 val styleOk = state.libraryStyleFilter == null || q.style == state.libraryStyleFilter
                 val topic = state.topicById(q.topicId)
                 val textOk = lower.isBlank() ||
@@ -94,8 +109,8 @@ fun LibraryScreen(
                     q.insight.lowercase().contains(lower) ||
                     (topic?.keywords?.any { it.lowercase().contains(lower) } == true) ||
                     (topic?.title?.lowercase()?.contains(lower) == true)
-                styleOk && textOk
-            }.take(40)
+                audOk && styleOk && textOk
+            }.take(50)
         }
     }
 
@@ -107,8 +122,8 @@ fun LibraryScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 680.dp),
-            contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            contentPadding = PaddingValues(top = 12.dp, bottom = 92.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
                 Column(modifier = Modifier.padding(horizontal = 20.dp)) {
@@ -118,7 +133,7 @@ fun LibraryScreen(
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = "${state.categories.size} themes for real life",
+                        text = "${filteredCategories.size} themes · ${state.allQuestions.size} questions",
                         style = MaterialTheme.typography.headlineLarge,
                         color = MaterialTheme.colorScheme.onBackground
                     )
@@ -130,9 +145,7 @@ fun LibraryScreen(
                     value = state.searchQuery,
                     onValueChange = onSearchChange,
                     placeholder = { Text(stringResource(R.string.search_hint)) },
-                    leadingIcon = {
-                        Icon(Icons.Outlined.Search, contentDescription = null)
-                    },
+                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                     trailingIcon = {
                         if (state.searchQuery.isNotEmpty()) {
                             IconButton(onClick = { onSearchChange("") }) {
@@ -157,6 +170,31 @@ fun LibraryScreen(
                 )
             }
 
+            // Who are you talking to?
+            item {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(TalkAudience.entries) { aud ->
+                        FilterChip(
+                            selected = state.libraryAudienceFilter == aud,
+                            onClick = { onAudienceFilterSelect(aud) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = audienceIconFor(aud),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = { Text(aud.shortLabel) },
+                            modifier = Modifier.testTag("lib_aud_${aud.id}")
+                        )
+                    }
+                }
+            }
+
+            // Mood/Style filter row
             item {
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 20.dp),
@@ -214,13 +252,14 @@ fun LibraryScreen(
                             isDiscussed = state.discussedMap.containsKey(q.id),
                             onToggleSave = { onToggleSave(q.id, ItemKind.QUESTION) },
                             onToggleDiscussed = { onToggleDiscussed(q.id, ItemKind.QUESTION) },
-                            categoryLabel = cat?.shortTitle,
+                            onCopied = { onFeedback("Copied to clipboard") },
+                            categoryLabel = if (q.isCustom) "My Card" else cat?.shortTitle,
                             modifier = Modifier.padding(horizontal = 20.dp)
                         )
                     }
                 }
             } else {
-                items(state.categories, key = { it.id }) { category ->
+                items(filteredCategories, key = { it.id }) { category ->
                     CategoryEditorialCard(
                         category = category,
                         progress = state.categoryProgress(category),
@@ -230,6 +269,25 @@ fun LibraryScreen(
                 }
             }
         }
+
+        FloatingActionButton(
+            onClick = { showAddSheet = true },
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(20.dp)
+                .testTag("library_add_card_fab")
+        ) {
+            Icon(Icons.Outlined.Add, contentDescription = "Add custom card")
+        }
+    }
+
+    if (showAddSheet) {
+        AddCustomCardSheet(
+            onSave = onAddCustomCard,
+            onDismiss = { showAddSheet = false }
+        )
     }
 }
 
@@ -507,7 +565,8 @@ fun TopicDetailScreen(
     onPlayTopicDeck: (String) -> Unit,
     onToggleSave: (String, ItemKind) -> Unit,
     onToggleDiscussed: (String, ItemKind) -> Unit,
-    onSaveStances: (String, String?, String?) -> Unit
+    onSaveStances: (String, String?, String?) -> Unit,
+    onFeedback: (String) -> Unit
 ) {
     val topic = state.topicById(topicId)
     val category = topic?.let { state.categoryById(it.categoryId) }
@@ -626,7 +685,8 @@ fun TopicDetailScreen(
                             isSaved = state.savedMap.containsKey(q.id),
                             isDiscussed = state.discussedMap.containsKey(q.id),
                             onToggleSave = { onToggleSave(q.id, ItemKind.QUESTION) },
-                            onToggleDiscussed = { onToggleDiscussed(q.id, ItemKind.QUESTION) }
+                            onToggleDiscussed = { onToggleDiscussed(q.id, ItemKind.QUESTION) },
+                            onCopied = { onFeedback("Copied to clipboard") }
                         )
                     }
                 } else {
@@ -642,7 +702,8 @@ fun TopicDetailScreen(
                             savedStanceB = rec?.partnerBStance,
                             isSaved = state.savedMap.containsKey(scen.id),
                             onToggleSave = { onToggleSave(scen.id, ItemKind.SCENARIO) },
-                            onSaveStances = { a, b -> onSaveStances(scen.id, a, b) }
+                            onSaveStances = { a, b -> onSaveStances(scen.id, a, b) },
+                            onCopied = { onFeedback("Copied to clipboard") }
                         )
                     }
                 }

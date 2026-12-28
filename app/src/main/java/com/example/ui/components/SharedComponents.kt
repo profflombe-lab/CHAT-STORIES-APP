@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import androidx.annotation.DrawableRes
@@ -22,6 +24,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -29,15 +33,20 @@ import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Diversity3
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.FamilyRestroom
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.Handshake
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.LocalFireDepartment
+import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.SentimentVerySatisfied
@@ -46,19 +55,28 @@ import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Smartphone
 import androidx.compose.material.icons.outlined.Spa
 import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.WavingHand
 import androidx.compose.material.icons.outlined.WorkOutline
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -81,6 +99,9 @@ import coil.compose.AsyncImage
 import com.example.data.model.ConversationQuestion
 import com.example.data.model.ConversationScenario
 import com.example.data.model.ConversationStyle
+import com.example.data.model.ItemKind
+import com.example.data.model.SavedFolder
+import com.example.data.model.TalkAudience
 
 fun categoryIconFor(key: String): ImageVector = when (key) {
     "favorite" -> Icons.Outlined.FavoriteBorder
@@ -100,6 +121,17 @@ fun categoryIconFor(key: String): ImageVector = when (key) {
     else -> Icons.Rounded.Forum
 }
 
+fun audienceIconFor(audience: TalkAudience): ImageVector = when (audience) {
+    TalkAudience.GENERAL -> Icons.Outlined.Diversity3
+    TalkAudience.BOYFRIEND -> Icons.Outlined.FavoriteBorder
+    TalkAudience.GIRLFRIEND -> Icons.Outlined.AutoAwesome
+    TalkAudience.HUSBAND -> Icons.Outlined.Home
+    TalkAudience.WIFE -> Icons.Outlined.FavoriteBorder
+    TalkAudience.MALE_FRIEND -> Icons.Outlined.Handshake
+    TalkAudience.FEMALE_FRIEND -> Icons.Outlined.Group
+    TalkAudience.NEW_FRIEND -> Icons.Outlined.WavingHand
+}
+
 fun shareConversationText(context: Context, title: String, text: String) {
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
@@ -107,6 +139,12 @@ fun shareConversationText(context: Context, title: String, text: String) {
         putExtra(Intent.EXTRA_TEXT, text)
     }
     context.startActivity(Intent.createChooser(intent, "Share conversation card"))
+}
+
+fun copyConversationText(context: Context, label: String, text: String, onCopied: () -> Unit = {}) {
+    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+    cm?.setPrimaryClip(ClipData.newPlainText(label, text))
+    onCopied()
 }
 
 @Composable
@@ -197,6 +235,9 @@ fun QuestionListCard(
     isDiscussed: Boolean,
     onToggleSave: () -> Unit,
     onToggleDiscussed: () -> Unit,
+    onCopied: () -> Unit = {},
+    savedFolderLabel: String? = null,
+    onMoveFolder: (() -> Unit)? = null,
     categoryLabel: String? = null,
     modifier: Modifier = Modifier
 ) {
@@ -213,15 +254,15 @@ fun QuestionListCard(
         tonalElevation = if (expanded) 2.dp else 0.dp,
         border = BorderStroke(
             1.dp,
-            if (isDiscussed) MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f)
+            if (isDiscussed) MaterialTheme.colorScheme.secondary.copy(alpha = 0.42f)
             else MaterialTheme.colorScheme.outlineVariant
         )
     ) {
-        Column(modifier = Modifier.padding(start = 18.dp, end = 10.dp, top = 16.dp, bottom = 8.dp)) {
+        Column(modifier = Modifier.padding(start = 18.dp, end = 8.dp, top = 16.dp, bottom = 6.dp)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(end = 8.dp),
+                    .padding(end = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -235,6 +276,13 @@ fun QuestionListCard(
                             text = categoryLabel,
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (question.isCustom) {
+                        Text(
+                            text = "MY CARD",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.tertiary
                         )
                     }
                 }
@@ -253,7 +301,7 @@ fun QuestionListCard(
                 text = question.text,
                 style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(end = 8.dp)
+                modifier = Modifier.padding(end = 10.dp)
             )
 
             AnimatedVisibility(
@@ -264,7 +312,7 @@ fun QuestionListCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 14.dp, end = 8.dp)
+                        .padding(top = 14.dp, end = 10.dp)
                 ) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Spacer(modifier = Modifier.height(12.dp))
@@ -329,7 +377,36 @@ fun QuestionListCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
+            if (isSaved && !savedFolderLabel.isNullOrBlank() && onMoveFolder != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                    modifier = Modifier
+                        .clickable(onClick = onMoveFolder)
+                        .testTag("folder_chip_${question.id}")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            Icons.Outlined.Folder,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = savedFolderLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(2.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -344,11 +421,10 @@ fun QuestionListCard(
                         .padding(horizontal = 4.dp, vertical = 12.dp)
                 ) {
                     Text(
-                        text = if (expanded) "Hide notes" else "Insight & follow-up",
+                        text = if (expanded) "Hide notes" else "Notes",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary
                     )
-                    Spacer(modifier = Modifier.width(2.dp))
                     Icon(
                         imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
                         contentDescription = null,
@@ -366,7 +442,25 @@ fun QuestionListCard(
                             imageVector = if (isDiscussed) Icons.Rounded.CheckCircle else Icons.Outlined.CheckCircle,
                             contentDescription = "Mark discussed",
                             tint = if (isDiscussed) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(21.dp)
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            copyConversationText(
+                                context,
+                                "Between Us",
+                                "${question.text}\nFollow-up: ${question.followUp}",
+                                onCopied
+                            )
+                        },
+                        modifier = Modifier.testTag("copy_btn_${question.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.ContentCopy,
+                            contentDescription = "Copy question",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                     IconButton(
@@ -377,7 +471,7 @@ fun QuestionListCard(
                             imageVector = if (isSaved) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder,
                             contentDescription = if (isSaved) "Remove saved" else "Save question",
                             tint = if (isSaved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(21.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                     IconButton(
@@ -394,7 +488,7 @@ fun QuestionListCard(
                             imageVector = Icons.Outlined.Share,
                             contentDescription = "Share question",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(19.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
@@ -415,6 +509,7 @@ fun ScenarioDilemmaCard(
     isSaved: Boolean,
     onToggleSave: () -> Unit,
     onSaveStances: (String?, String?) -> Unit,
+    onCopied: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var pendingA by remember(scenario.id, savedStanceA) { mutableStateOf(savedStanceA) }
@@ -452,12 +547,30 @@ fun ScenarioDilemmaCard(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = {
+                            val promptList = scenario.questions.joinToString("\n") { "• $it" }
+                            copyConversationText(
+                                context,
+                                scenario.title,
+                                "${scenario.title}\n\n${scenario.story}\n\n$promptList",
+                                onCopied
+                            )
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.ContentCopy,
+                            contentDescription = "Copy scenario",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                     IconButton(onClick = onToggleSave) {
                         Icon(
                             imageVector = if (isSaved) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder,
                             contentDescription = "Save scenario",
                             tint = if (isSaved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(21.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                     IconButton(
@@ -474,7 +587,7 @@ fun ScenarioDilemmaCard(
                             imageVector = Icons.Outlined.Share,
                             contentDescription = "Share scenario",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(19.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
@@ -496,7 +609,6 @@ fun ScenarioDilemmaCard(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Blind-pick two-person poll!
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -634,6 +746,165 @@ fun ScenarioDilemmaCard(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FolderPickerSheet(
+    currentFolderId: String?,
+    onSelectFolder: (SavedFolder) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text("Save to Folder", style = MaterialTheme.typography.headlineSmall)
+            SavedFolder.entries.filter { it != SavedFolder.ALL }.forEach { folder ->
+                val selected = currentFolderId == folder.id
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            onSelectFolder(folder)
+                            onDismiss()
+                        },
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (selected) MaterialTheme.colorScheme.primaryContainer
+                    else MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(
+                        1.dp,
+                        if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            Icons.Outlined.Folder,
+                            contentDescription = null,
+                            tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = folder.label,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AddCustomCardSheet(
+    onSave: (ItemKind, String, String, ConversationStyle, TalkAudience) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var kind by remember { mutableStateOf(ItemKind.QUESTION) }
+    var text by remember { mutableStateOf("") }
+    var followUp by remember { mutableStateOf("") }
+    var style by remember { mutableStateOf(ConversationStyle.DIRECT) }
+    var audience by remember { mutableStateOf(TalkAudience.GENERAL) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("Write Your Own Card", style = MaterialTheme.typography.headlineSmall)
+
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                val options = listOf(ItemKind.QUESTION to "Question", ItemKind.SCENARIO to "Scenario")
+                options.forEachIndexed { idx, (k, label) ->
+                    SegmentedButton(
+                        selected = kind == k,
+                        onClick = { kind = k },
+                        shape = SegmentedButtonDefaults.itemShape(idx, options.size)
+                    ) {
+                        Text(label)
+                    }
+                }
+            }
+
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it.take(300) },
+                label = { Text(if (kind == ItemKind.QUESTION) "Your question" else "Your real-life scenario") },
+                minLines = 2,
+                maxLines = 4,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("custom_card_text_input")
+            )
+
+            OutlinedTextField(
+                value = followUp,
+                onValueChange = { followUp = it.take(180) },
+                label = { Text("Follow-up prompt (optional)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Text("Who is it for?", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(TalkAudience.entries) { aud ->
+                    FilterChip(
+                        selected = audience == aud,
+                        onClick = { audience = aud },
+                        label = { Text(aud.shortLabel) }
+                    )
+                }
+            }
+
+            Text("Mood / Style", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(ConversationStyle.entries) { st ->
+                    FilterChip(
+                        selected = style == st,
+                        onClick = { style = st },
+                        label = { Text(st.label) }
+                    )
+                }
+            }
+
+            Button(
+                onClick = {
+                    if (text.isNotBlank()) {
+                        onSave(kind, text, followUp, style, audience)
+                        onDismiss()
+                    }
+                },
+                enabled = text.isNotBlank(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("save_custom_card_btn")
+            ) {
+                Text("Add to Deck")
             }
         }
     }

@@ -25,9 +25,14 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -91,6 +96,15 @@ fun BetweenUsApp(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val showTopChrome = topTabs.any { it.route == currentRoute }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(state.feedbackMessage) {
+        val msg = state.feedbackMessage
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
+            viewModel.clearFeedback()
+        }
+    }
 
     val navigateTab: (String) -> Unit = { route ->
         navController.navigate(route) {
@@ -108,6 +122,7 @@ fun BetweenUsApp(
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             contentWindowInsets = WindowInsets.safeDrawing,
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             bottomBar = {
                 if (showTopChrome && !useRail) {
                     NavigationBar(
@@ -179,10 +194,19 @@ fun BetweenUsApp(
                     composable(Routes.TONIGHT) {
                         TonightScreen(
                             state = state,
-                            onStartDeck = { catId, style ->
-                                viewModel.startDeck(categoryId = catId, style = style, shuffle = true)
+                            onStartDeck = { catId, style, aud, type ->
+                                viewModel.startDeck(
+                                    categoryId = catId,
+                                    style = style,
+                                    audience = aud,
+                                    contentType = type,
+                                    shuffle = true
+                                )
                                 navigateTab(Routes.PLAY)
                             },
+                            onSetSetupAudience = viewModel::setSetupAudience,
+                            onSetSetupMood = viewModel::setSetupMood,
+                            onSetSetupType = viewModel::setSetupType,
                             onOpenCategory = { catId ->
                                 navController.navigate(Routes.categoryDetail(catId))
                             },
@@ -193,7 +217,8 @@ fun BetweenUsApp(
                             onOpenSaved = { navController.navigate(Routes.SAVED) },
                             onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                             onRefreshSpotlight = { viewModel.refreshSpotlight() },
-                            onToggleSave = viewModel::toggleSaved
+                            onToggleSave = { id, kind -> viewModel.toggleSaved(id, kind) },
+                            onFeedback = viewModel::postFeedback
                         )
                     }
 
@@ -202,11 +227,14 @@ fun BetweenUsApp(
                             state = state,
                             onSearchChange = viewModel::setSearchQuery,
                             onStyleFilterToggle = viewModel::setLibraryStyleFilter,
+                            onAudienceFilterSelect = viewModel::setLibraryAudienceFilter,
                             onOpenCategory = { catId ->
                                 navController.navigate(Routes.categoryDetail(catId))
                             },
-                            onToggleSave = viewModel::toggleSaved,
-                            onToggleDiscussed = viewModel::toggleDiscussed
+                            onToggleSave = { id, kind -> viewModel.toggleSaved(id, kind) },
+                            onToggleDiscussed = viewModel::toggleDiscussed,
+                            onAddCustomCard = viewModel::addCustomCard,
+                            onFeedback = viewModel::postFeedback
                         )
                     }
 
@@ -216,8 +244,13 @@ fun BetweenUsApp(
                             onShuffle = viewModel::shuffleDeck,
                             onSetCategoryFilter = viewModel::setDeckCategoryFilter,
                             onSetStyleFilter = viewModel::setDeckStyleFilter,
-                            onToggleSave = viewModel::toggleSaved,
-                            onToggleDiscussed = viewModel::toggleDiscussed
+                            onSetAudienceFilter = viewModel::setDeckAudienceFilter,
+                            onSetContentType = viewModel::setDeckContentType,
+                            onToggleSave = { id, kind -> viewModel.toggleSaved(id, kind) },
+                            onMoveToFolder = viewModel::moveSavedToFolder,
+                            onToggleDiscussed = viewModel::toggleDiscussed,
+                            onAddCustomCard = viewModel::addCustomCard,
+                            onFeedback = viewModel::postFeedback
                         )
                     }
 
@@ -225,8 +258,9 @@ fun BetweenUsApp(
                         ScenariosScreen(
                             state = state,
                             onSetCategoryFilter = viewModel::setScenarioCategoryFilter,
-                            onToggleSave = viewModel::toggleSaved,
-                            onSaveStances = viewModel::recordScenarioStances
+                            onToggleSave = { id, kind -> viewModel.toggleSaved(id, kind) },
+                            onSaveStances = viewModel::recordScenarioStances,
+                            onFeedback = viewModel::postFeedback
                         )
                     }
 
@@ -234,9 +268,14 @@ fun BetweenUsApp(
                         SavedScreen(
                             state = state,
                             onBack = { navController.popBackStack() },
-                            onToggleSave = viewModel::toggleSaved,
+                            onSelectFolderFilter = viewModel::setSavedFolderFilter,
+                            onToggleSave = { id, kind -> viewModel.toggleSaved(id, kind) },
+                            onMoveToFolder = viewModel::moveSavedToFolder,
                             onToggleDiscussed = viewModel::toggleDiscussed,
-                            onSaveStances = viewModel::recordScenarioStances
+                            onSaveStances = viewModel::recordScenarioStances,
+                            onAddCustomCard = viewModel::addCustomCard,
+                            onDeleteCustomCard = viewModel::deleteCustomCard,
+                            onFeedback = viewModel::postFeedback
                         )
                     }
 
@@ -247,7 +286,10 @@ fun BetweenUsApp(
                             onSetThemeMode = viewModel::setThemeMode,
                             onSetIncludeMature = viewModel::setIncludeMatureTopics,
                             onSetPartnerNames = viewModel::setPartnerNames,
-                            onResetProgress = viewModel::resetProgress
+                            onResetProgress = viewModel::resetProgress,
+                            onBuildBackupJson = viewModel::buildBackupJson,
+                            onImportBackupJson = viewModel::importBackupJson,
+                            onFeedback = viewModel::postFeedback
                         )
                     }
 
@@ -283,9 +325,10 @@ fun BetweenUsApp(
                                 viewModel.startDeck(topicId = id, shuffle = true)
                                 navigateTab(Routes.PLAY)
                             },
-                            onToggleSave = viewModel::toggleSaved,
+                            onToggleSave = { id, kind -> viewModel.toggleSaved(id, kind) },
                             onToggleDiscussed = viewModel::toggleDiscussed,
-                            onSaveStances = viewModel::recordScenarioStances
+                            onSaveStances = viewModel::recordScenarioStances,
+                            onFeedback = viewModel::postFeedback
                         )
                     }
                 }

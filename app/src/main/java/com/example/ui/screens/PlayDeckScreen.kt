@@ -32,8 +32,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Share
@@ -48,6 +50,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -69,10 +74,16 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
-import com.example.data.model.ConversationQuestion
+import com.example.data.model.ContentTypeFilter
 import com.example.data.model.ConversationStyle
 import com.example.data.model.ItemKind
+import com.example.data.model.SavedFolder
+import com.example.data.model.TalkAudience
+import com.example.data.repository.DeckCard
+import com.example.ui.components.AddCustomCardSheet
+import com.example.ui.components.FolderPickerSheet
 import com.example.ui.components.StyleBadge
+import com.example.ui.components.copyConversationText
 import com.example.ui.components.shareConversationText
 import com.example.ui.state.BetweenUsUiState
 import kotlinx.coroutines.launch
@@ -85,14 +96,21 @@ fun PlayDeckScreen(
     onShuffle: () -> Unit,
     onSetCategoryFilter: (String?) -> Unit,
     onSetStyleFilter: (ConversationStyle?) -> Unit,
+    onSetAudienceFilter: (TalkAudience) -> Unit,
+    onSetContentType: (ContentTypeFilter) -> Unit,
     onToggleSave: (String, ItemKind) -> Unit,
+    onMoveToFolder: (String, ItemKind, SavedFolder) -> Unit,
     onToggleDiscussed: (String, ItemKind) -> Unit,
+    onAddCustomCard: (ItemKind, String, String, ConversationStyle, TalkAudience) -> Unit,
+    onFeedback: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val cards = state.deckCards
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var showFilterSheet by remember { mutableStateOf(false) }
+    var showAddSheet by remember { mutableStateOf(false) }
+    var folderSheetCard by remember { mutableStateOf<DeckCard?>(null) }
 
     val pagerState = rememberPagerState(pageCount = { cards.size.coerceAtLeast(1) })
     LaunchedEffect(state.deckSeed, state.deckFilter) {
@@ -105,6 +123,7 @@ fun PlayDeckScreen(
         when {
             state.deckFilter.topicId != null -> state.topicById(state.deckFilter.topicId)?.title ?: "Topic Deck"
             state.deckFilter.categoryId != null -> state.categoryById(state.deckFilter.categoryId)?.shortTitle ?: "Deck"
+            state.deckFilter.audience != TalkAudience.GENERAL -> "For ${state.deckFilter.audience.shortLabel}"
             state.deckFilter.style != null -> "${state.deckFilter.style.label} Deck"
             else -> "Everything Deck"
         }
@@ -131,7 +150,7 @@ fun PlayDeckScreen(
                 .padding(top = 12.dp, bottom = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Deck Header Controls
+            // Header
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -153,6 +172,16 @@ fun PlayDeckScreen(
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = { showAddSheet = true },
+                        modifier = Modifier.testTag("deck_add_card_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Add,
+                            contentDescription = "Add custom card",
+                            tint = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
                     IconButton(
                         onClick = { showFilterSheet = true },
                         modifier = Modifier.testTag("deck_filter_btn")
@@ -176,6 +205,22 @@ fun PlayDeckScreen(
                 }
             }
 
+            // One-tap Audience switcher bar
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)
+            ) {
+                items(TalkAudience.entries) { aud ->
+                    FilterChip(
+                        selected = state.deckFilter.audience == aud && state.deckFilter.categoryId == null,
+                        onClick = { onSetAudienceFilter(aud) },
+                        label = { Text(aud.shortLabel) },
+                        modifier = Modifier.testTag("deck_aud_${aud.id}")
+                    )
+                }
+            }
+
             if (cards.isEmpty()) {
                 Box(
                     modifier = Modifier
@@ -192,22 +237,23 @@ fun PlayDeckScreen(
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "Try clearing a category or style filter to deal a fresh deck.",
+                            text = "Try switching back to Any mood or Both types to deal a fresh deck.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
                         )
                         Spacer(modifier = Modifier.height(16.dp))
                         Button(onClick = {
-                            onSetCategoryFilter(null)
+                            onSetAudienceFilter(TalkAudience.GENERAL)
                             onSetStyleFilter(null)
+                            onSetContentType(ContentTypeFilter.ALL)
                         }) {
                             Text("Deal Full Deck")
                         }
                     }
                 }
             } else {
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
                 val currentIdx = pagerState.currentPage.coerceIn(0, cards.lastIndex)
                 val turnPrompt = when (currentIdx % 3) {
                     0 -> "${state.prefs.partnerAName} asks ${state.prefs.partnerBName}"
@@ -240,7 +286,7 @@ fun PlayDeckScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 HorizontalPager(
                     state = pagerState,
@@ -255,21 +301,34 @@ fun PlayDeckScreen(
                     val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).absoluteValue
                     val scale = lerp(0.92f, 1f, 1f - pageOffset.coerceIn(0f, 1f))
                     val alpha = lerp(0.75f, 1f, 1f - pageOffset.coerceIn(0f, 1f))
-                    val cat = state.categoryById(card.categoryId)
+                    val catTitle = if (card.isCustom) "My Card"
+                    else state.categoryById(card.categoryId)?.shortTitle ?: "Real Life"
+
+                    val copyText = when (card) {
+                        is DeckCard.QuestionCard -> "${card.question.text}\nFollow-up: ${card.question.followUp}"
+                        is DeckCard.ScenarioCard -> "${card.scenario.title}\n\n${card.scenario.story}\n\n${card.scenario.questions.joinToString("\n") { "• $it" }}"
+                    }
 
                     DeckTableCard(
-                        question = card,
-                        categoryTitle = cat?.shortTitle ?: "",
+                        card = card,
+                        categoryTitle = catTitle,
                         isSaved = state.savedMap.containsKey(card.id),
                         isDiscussed = state.discussedMap.containsKey(card.id),
-                        onToggleSave = { onToggleSave(card.id, ItemKind.QUESTION) },
-                        onToggleDiscussed = { onToggleDiscussed(card.id, ItemKind.QUESTION) },
+                        onToggleSave = {
+                            if (state.savedMap.containsKey(card.id)) {
+                                onToggleSave(card.id, card.kind)
+                            } else {
+                                folderSheetCard = card
+                            }
+                        },
+                        onToggleDiscussed = { onToggleDiscussed(card.id, card.kind) },
+                        onCopy = {
+                            copyConversationText(context, "Between Us", copyText) {
+                                onFeedback("Copied to clipboard")
+                            }
+                        },
                         onShare = {
-                            shareConversationText(
-                                context,
-                                "Between Us — ${card.style.label}",
-                                "${card.text}\n\nFollow-up: ${card.followUp}"
-                            )
+                            shareConversationText(context, "Between Us — $catTitle", copyText)
                         },
                         modifier = Modifier
                             .fillMaxSize()
@@ -283,9 +342,8 @@ fun PlayDeckScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
-                // Navigation buttons for easy tap-pass across a table
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -368,12 +426,27 @@ fun PlayDeckScreen(
                     TextButton(onClick = {
                         onSetCategoryFilter(null)
                         onSetStyleFilter(null)
+                        onSetAudienceFilter(TalkAudience.GENERAL)
+                        onSetContentType(ContentTypeFilter.ALL)
                     }) {
                         Text("Clear all")
                     }
                 }
 
-                Text("Style", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Card Type", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    ContentTypeFilter.entries.forEachIndexed { idx, type ->
+                        SegmentedButton(
+                            selected = state.deckFilter.contentType == type,
+                            onClick = { onSetContentType(type) },
+                            shape = SegmentedButtonDefaults.itemShape(idx, ContentTypeFilter.entries.size)
+                        ) {
+                            Text(type.label)
+                        }
+                    }
+                }
+
+                Text("Mood / Style", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(ConversationStyle.entries) { style ->
                         FilterChip(
@@ -413,20 +486,36 @@ fun PlayDeckScreen(
             }
         }
     }
+
+    if (showAddSheet) {
+        AddCustomCardSheet(
+            onSave = onAddCustomCard,
+            onDismiss = { showAddSheet = false }
+        )
+    }
+
+    folderSheetCard?.let { card ->
+        FolderPickerSheet(
+            currentFolderId = state.savedMap[card.id]?.folder,
+            onSelectFolder = { folder -> onMoveToFolder(card.id, card.kind, folder) },
+            onDismiss = { folderSheetCard = null }
+        )
+    }
 }
 
 @Composable
 private fun DeckTableCard(
-    question: ConversationQuestion,
+    card: DeckCard,
     categoryTitle: String,
     isSaved: Boolean,
     isDiscussed: Boolean,
     onToggleSave: () -> Unit,
     onToggleDiscussed: () -> Unit,
+    onCopy: () -> Unit,
     onShare: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var revealed by remember(question.id) { mutableStateOf(false) }
+    var revealed by remember(card.id) { mutableStateOf(false) }
 
     Surface(
         modifier = modifier
@@ -437,7 +526,7 @@ private fun DeckTableCard(
         shadowElevation = 6.dp,
         border = BorderStroke(
             width = 1.5.dp,
-            color = question.style.accent.copy(alpha = 0.25f)
+            color = card.style.accent.copy(alpha = 0.28f)
         )
     ) {
         Column(
@@ -446,13 +535,27 @@ private fun DeckTableCard(
                 .padding(24.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Card top meta
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                StyleBadge(style = question.style)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    StyleBadge(style = card.style)
+                    if (card is DeckCard.ScenarioCard) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.tertiaryContainer
+                        ) {
+                            Text(
+                                text = "SCENARIO",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
                 Text(
                     text = categoryTitle.uppercase(),
                     style = MaterialTheme.typography.labelSmall,
@@ -460,7 +563,6 @@ private fun DeckTableCard(
                 )
             }
 
-            // Card Center Question & optional revealed notes
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -470,12 +572,31 @@ private fun DeckTableCard(
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(
-                    text = question.text,
-                    style = MaterialTheme.typography.displayLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center
-                )
+                when (card) {
+                    is DeckCard.QuestionCard -> {
+                        Text(
+                            text = card.question.text,
+                            style = MaterialTheme.typography.displayLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                    is DeckCard.ScenarioCard -> {
+                        Text(
+                            text = card.scenario.title,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = card.scenario.story,
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
 
                 AnimatedVisibility(
                     visible = revealed,
@@ -489,55 +610,57 @@ private fun DeckTableCard(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Lightbulb,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.tertiary,
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .padding(top = 2.dp)
-                            )
-                            Text(
-                                text = question.insight,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
+                        when (card) {
+                            is DeckCard.QuestionCard -> {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Lightbulb,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.tertiary,
+                                        modifier = Modifier
+                                            .size(18.dp)
+                                            .padding(top = 2.dp)
+                                    )
+                                    Text(
+                                        text = card.question.insight,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.padding(12.dp)) {
+                                        Text(
+                                            text = "FOLLOW-UP",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Spacer(modifier = Modifier.height(3.dp))
+                                        Text(
+                                            text = card.question.followUp,
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontStyle = FontStyle.Italic),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                            }
+                            is DeckCard.ScenarioCard -> {
                                 Text(
-                                    text = "FOLLOW-UP",
+                                    text = "TALK IT THROUGH",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary
                                 )
-                                Spacer(modifier = Modifier.height(3.dp))
-                                Text(
-                                    text = question.followUp,
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontStyle = FontStyle.Italic),
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-                        if (question.perspectives.isNotEmpty()) {
-                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(
-                                    text = "PERSPECTIVES",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                question.perspectives.forEach { p ->
+                                card.scenario.questions.forEachIndexed { idx, q ->
                                     Text(
-                                        text = "• $p",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        text = "${idx + 1}. $q",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
                             }
@@ -548,14 +671,15 @@ private fun DeckTableCard(
                 if (!revealed) {
                     Spacer(modifier = Modifier.height(22.dp))
                     Text(
-                        text = "Tap card to reveal insight & follow-up",
+                        text = if (card is DeckCard.ScenarioCard) "Tap card to reveal discussion questions"
+                        else "Tap card to reveal insight & follow-up",
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        textAlign = TextAlign.Center
                     )
                 }
             }
 
-            // Card Bottom Action Bar
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
@@ -568,15 +692,15 @@ private fun DeckTableCard(
                     modifier = Modifier.clickable(onClick = onToggleDiscussed)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Icon(
                             imageVector = if (isDiscussed) Icons.Rounded.CheckCircle else Icons.Outlined.CheckCircle,
                             contentDescription = "Mark discussed",
                             tint = if (isDiscussed) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(19.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                         Text(
                             text = if (isDiscussed) "Talked" else "Done",
@@ -587,12 +711,19 @@ private fun DeckTableCard(
                     }
                 }
 
-                Spacer(modifier = Modifier.width(4.dp))
+                IconButton(onClick = onCopy, modifier = Modifier.testTag("deck_copy_btn")) {
+                    Icon(
+                        imageVector = Icons.Outlined.ContentCopy,
+                        contentDescription = "Copy card",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
 
                 IconButton(onClick = onToggleSave, modifier = Modifier.testTag("deck_save_btn")) {
                     Icon(
                         imageVector = if (isSaved) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder,
-                        contentDescription = "Save card",
+                        contentDescription = "Save card to folder",
                         tint = if (isSaved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -601,7 +732,8 @@ private fun DeckTableCard(
                     Icon(
                         imageVector = Icons.Outlined.Share,
                         contentDescription = "Share card",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }

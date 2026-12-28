@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,17 +18,24 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -54,15 +63,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.model.ConversationStyle
 import com.example.data.model.ItemKind
+import com.example.data.model.SavedFolder
+import com.example.data.model.TalkAudience
+import com.example.ui.components.AddCustomCardSheet
 import com.example.ui.components.EditorialImage
+import com.example.ui.components.FolderPickerSheet
 import com.example.ui.components.QuestionListCard
 import com.example.ui.components.ScenarioDilemmaCard
+import com.example.ui.components.StyleBadge
 import com.example.ui.state.BetweenUsUiState
 import com.example.ui.theme.ThemeMode
 
@@ -71,21 +87,32 @@ import com.example.ui.theme.ThemeMode
 fun SavedScreen(
     state: BetweenUsUiState,
     onBack: () -> Unit,
+    onSelectFolderFilter: (SavedFolder) -> Unit,
     onToggleSave: (String, ItemKind) -> Unit,
+    onMoveToFolder: (String, ItemKind, SavedFolder) -> Unit,
     onToggleDiscussed: (String, ItemKind) -> Unit,
-    onSaveStances: (String, String?, String?) -> Unit
+    onSaveStances: (String, String?, String?) -> Unit,
+    onAddCustomCard: (ItemKind, String, String, ConversationStyle, TalkAudience) -> Unit,
+    onDeleteCustomCard: (String) -> Unit,
+    onFeedback: (String) -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
+    var folderSheetItem by remember { mutableStateOf<Pair<String, ItemKind>?>(null) }
+    var showAddSheet by remember { mutableStateOf(false) }
 
-    val savedQuestions = remember(state.savedOrder, state.allQuestions) {
-        state.savedOrder
-            .filter { it.kind == ItemKind.QUESTION }
-            .mapNotNull { state.questionById(it.itemId) }
+    val filteredSaved = remember(state.savedOrder, state.savedFolderFilter) {
+        if (state.savedFolderFilter == SavedFolder.ALL) state.savedOrder
+        else state.savedOrder.filter { it.folder == state.savedFolderFilter.id }
     }
-    val savedScenarios = remember(state.savedOrder, state.allScenarios) {
-        state.savedOrder
+    val savedQuestions = remember(filteredSaved, state.allQuestions) {
+        filteredSaved
+            .filter { it.kind == ItemKind.QUESTION }
+            .mapNotNull { rec -> state.questionById(rec.itemId)?.let { it to rec.folder } }
+    }
+    val savedScenarios = remember(filteredSaved, state.allScenarios) {
+        filteredSaved
             .filter { it.kind == ItemKind.SCENARIO }
-            .mapNotNull { state.scenarioById(it.itemId) }
+            .mapNotNull { rec -> state.scenarioById(rec.itemId)?.let { it to rec.folder } }
     }
     val discussedQuestions = remember(state.discussedOrder, state.allQuestions) {
         state.discussedOrder
@@ -97,7 +124,7 @@ fun SavedScreen(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text("Saved & History", style = MaterialTheme.typography.titleLarge) },
+                title = { Text("Saved & My Cards", style = MaterialTheme.typography.titleLarge) },
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("saved_back_btn")) {
                         Icon(
@@ -110,6 +137,16 @@ fun SavedScreen(
                     containerColor = MaterialTheme.colorScheme.background
                 )
             )
+        },
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { showAddSheet = true },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.testTag("saved_add_card_fab")
+            ) {
+                Icon(Icons.Outlined.Add, contentDescription = "Add custom card")
+            }
         }
     ) { padding ->
         Box(
@@ -130,77 +167,191 @@ fun SavedScreen(
                     Tab(
                         selected = selectedTab == 0,
                         onClick = { selectedTab = 0 },
-                        text = { Text("Saved (${savedQuestions.size + savedScenarios.size})") }
+                        text = { Text("Saved (${state.savedOrder.size})") }
                     )
                     Tab(
                         selected = selectedTab == 1,
                         onClick = { selectedTab = 1 },
+                        text = { Text("My Cards (${state.customCards.size})") }
+                    )
+                    Tab(
+                        selected = selectedTab == 2,
+                        onClick = { selectedTab = 2 },
                         text = { Text("Talked (${discussedQuestions.size})") }
                     )
                 }
 
+                if (selectedTab == 0) {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(SavedFolder.entries) { folder ->
+                            FilterChip(
+                                selected = state.savedFolderFilter == folder,
+                                onClick = { onSelectFolderFilter(folder) },
+                                leadingIcon = if (folder != SavedFolder.ALL) {
+                                    { Icon(Icons.Outlined.Folder, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                } else null,
+                                label = { Text(folder.label) },
+                                modifier = Modifier.testTag("saved_folder_${folder.id}")
+                            )
+                        }
+                    }
+                }
+
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(20.dp),
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 92.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    if (selectedTab == 0) {
-                        if (savedQuestions.isEmpty() && savedScenarios.isEmpty()) {
-                            item {
-                                EmptySavedState()
-                            }
-                        } else {
-                            items(savedQuestions, key = { "sq_${it.id}" }) { q ->
-                                QuestionListCard(
-                                    question = q,
-                                    isSaved = true,
-                                    isDiscussed = state.discussedMap.containsKey(q.id),
-                                    onToggleSave = { onToggleSave(q.id, ItemKind.QUESTION) },
-                                    onToggleDiscussed = { onToggleDiscussed(q.id, ItemKind.QUESTION) },
-                                    categoryLabel = state.categoryById(q.categoryId)?.shortTitle
-                                )
-                            }
-                            items(savedScenarios, key = { "ss_${it.id}" }) { scen ->
-                                val cat = state.categoryById(scen.categoryId)
-                                val rec = state.discussedMap[scen.id]
-                                ScenarioDilemmaCard(
-                                    scenario = scen,
-                                    categoryLabel = cat?.shortTitle ?: "Real life",
-                                    accent = cat?.accent ?: MaterialTheme.colorScheme.primary,
-                                    partnerAName = state.prefs.partnerAName,
-                                    partnerBName = state.prefs.partnerBName,
-                                    savedStanceA = rec?.partnerAStance,
-                                    savedStanceB = rec?.partnerBStance,
-                                    isSaved = true,
-                                    onToggleSave = { onToggleSave(scen.id, ItemKind.SCENARIO) },
-                                    onSaveStances = { a, b -> onSaveStances(scen.id, a, b) }
-                                )
+                    when (selectedTab) {
+                        0 -> {
+                            if (savedQuestions.isEmpty() && savedScenarios.isEmpty()) {
+                                item {
+                                    EmptySavedState(
+                                        title = if (state.savedFolderFilter == SavedFolder.ALL)
+                                            stringResource(R.string.empty_saved_title)
+                                        else "Nothing in ${state.savedFolderFilter.label} yet",
+                                        subtitle = "Tap the bookmark icon on any card to organize questions for tonight, the weekend, or group chats."
+                                    )
+                                }
+                            } else {
+                                items(savedQuestions, key = { "sq_${it.first.id}" }) { (q, folderId) ->
+                                    val folderLabel = SavedFolder.entries.find { it.id == folderId }?.label
+                                    QuestionListCard(
+                                        question = q,
+                                        isSaved = true,
+                                        isDiscussed = state.discussedMap.containsKey(q.id),
+                                        onToggleSave = { onToggleSave(q.id, ItemKind.QUESTION) },
+                                        onToggleDiscussed = { onToggleDiscussed(q.id, ItemKind.QUESTION) },
+                                        onCopied = { onFeedback("Copied to clipboard") },
+                                        savedFolderLabel = folderLabel,
+                                        onMoveFolder = { folderSheetItem = q.id to ItemKind.QUESTION },
+                                        categoryLabel = if (q.isCustom) "My Card" else state.categoryById(q.categoryId)?.shortTitle
+                                    )
+                                }
+                                items(savedScenarios, key = { "ss_${it.first.id}" }) { (scen, _) ->
+                                    val cat = state.categoryById(scen.categoryId)
+                                    val rec = state.discussedMap[scen.id]
+                                    ScenarioDilemmaCard(
+                                        scenario = scen,
+                                        categoryLabel = cat?.shortTitle ?: "Real life",
+                                        accent = cat?.accent ?: MaterialTheme.colorScheme.primary,
+                                        partnerAName = state.prefs.partnerAName,
+                                        partnerBName = state.prefs.partnerBName,
+                                        savedStanceA = rec?.partnerAStance,
+                                        savedStanceB = rec?.partnerBStance,
+                                        isSaved = true,
+                                        onToggleSave = { onToggleSave(scen.id, ItemKind.SCENARIO) },
+                                        onSaveStances = { a, b -> onSaveStances(scen.id, a, b) },
+                                        onCopied = { onFeedback("Copied to clipboard") }
+                                    )
+                                }
                             }
                         }
-                    } else {
-                        if (discussedQuestions.isEmpty()) {
-                            item {
-                                EmptySavedState(
-                                    title = "No conversations logged yet",
-                                    subtitle = "Tap Done or Talked on any question card to remember which topics you've explored together."
-                                )
+
+                        1 -> {
+                            if (state.customCards.isEmpty()) {
+                                item {
+                                    EmptySavedState(
+                                        title = "No custom cards yet",
+                                        subtitle = "Tap + to write your own honest question or real-life scenario for your decks."
+                                    )
+                                }
+                            } else {
+                                items(state.customCards, key = { "cust_${it.id}" }) { card ->
+                                    Surface(
+                                        shape = RoundedCornerShape(20.dp),
+                                        color = MaterialTheme.colorScheme.surface,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                    ) {
+                                        Column(modifier = Modifier.padding(16.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Row(
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    StyleBadge(style = card.style)
+                                                    Text(
+                                                        text = card.audience.shortLabel,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                                IconButton(onClick = { onDeleteCustomCard(card.id) }) {
+                                                    Icon(
+                                                        Icons.Outlined.DeleteOutline,
+                                                        contentDescription = "Delete custom card",
+                                                        tint = MaterialTheme.colorScheme.error,
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = card.text,
+                                                style = MaterialTheme.typography.headlineSmall,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            if (card.followUp.isNotBlank()) {
+                                                Spacer(modifier = Modifier.height(6.dp))
+                                                Text(
+                                                    text = "Follow-up: ${card.followUp}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
-                        } else {
-                            items(discussedQuestions, key = { "dq_${it.id}" }) { q ->
-                                QuestionListCard(
-                                    question = q,
-                                    isSaved = state.savedMap.containsKey(q.id),
-                                    isDiscussed = true,
-                                    onToggleSave = { onToggleSave(q.id, ItemKind.QUESTION) },
-                                    onToggleDiscussed = { onToggleDiscussed(q.id, ItemKind.QUESTION) },
-                                    categoryLabel = state.categoryById(q.categoryId)?.shortTitle
-                                )
+                        }
+
+                        else -> {
+                            if (discussedQuestions.isEmpty()) {
+                                item {
+                                    EmptySavedState(
+                                        title = "No conversations logged yet",
+                                        subtitle = "Tap Done or Talked on any question card to remember which topics you've explored together."
+                                    )
+                                }
+                            } else {
+                                items(discussedQuestions, key = { "dq_${it.id}" }) { q ->
+                                    QuestionListCard(
+                                        question = q,
+                                        isSaved = state.savedMap.containsKey(q.id),
+                                        isDiscussed = true,
+                                        onToggleSave = { onToggleSave(q.id, ItemKind.QUESTION) },
+                                        onToggleDiscussed = { onToggleDiscussed(q.id, ItemKind.QUESTION) },
+                                        onCopied = { onFeedback("Copied to clipboard") },
+                                        categoryLabel = if (q.isCustom) "My Card" else state.categoryById(q.categoryId)?.shortTitle
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
         }
+    }
+
+    folderSheetItem?.let { (id, kind) ->
+        FolderPickerSheet(
+            currentFolderId = state.savedMap[id]?.folder,
+            onSelectFolder = { folder -> onMoveToFolder(id, kind, folder) },
+            onDismiss = { folderSheetItem = null }
+        )
+    }
+
+    if (showAddSheet) {
+        AddCustomCardSheet(
+            onSave = onAddCustomCard,
+            onDismiss = { showAddSheet = false }
+        )
     }
 }
 
@@ -248,11 +399,45 @@ fun SettingsScreen(
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetIncludeMature: (Boolean) -> Unit,
     onSetPartnerNames: (String, String) -> Unit,
-    onResetProgress: () -> Unit
+    onResetProgress: () -> Unit,
+    onBuildBackupJson: () -> String,
+    onImportBackupJson: (String) -> Unit,
+    onFeedback: (String) -> Unit
 ) {
+    val context = LocalContext.current
     var nameA by remember(state.prefs.partnerAName) { mutableStateOf(state.prefs.partnerAName) }
     var nameB by remember(state.prefs.partnerBName) { mutableStateOf(state.prefs.partnerBName) }
     var showResetDialog by remember { mutableStateOf(false) }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { stream ->
+                    stream.write(onBuildBackupJson().toByteArray(Charsets.UTF_8))
+                }
+                onFeedback("Backup saved")
+            }.onFailure {
+                onFeedback("Couldn't save backup")
+            }
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val json = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                if (!json.isNullOrBlank()) {
+                    onImportBackupJson(json)
+                }
+            }.onFailure {
+                onFeedback("Couldn't open backup file")
+            }
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -371,6 +556,52 @@ fun SettingsScreen(
                     }
                 }
 
+                // Backup & Restore (zero-permission Android SAF!)
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text("Backup & Restore", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = "Save your folders, custom cards, and discussed history to a JSON file — or restore them anytime.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { exportLauncher.launch("between-us-backup.json") },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("export_backup_btn")
+                                ) {
+                                    Icon(Icons.Outlined.Upload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Export")
+                                }
+                                OutlinedButton(
+                                    onClick = { importLauncher.launch(arrayOf("application/json", "text/plain")) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("import_backup_btn")
+                                ) {
+                                    Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Import")
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Content Preferences
                 item {
                     Surface(
@@ -429,7 +660,7 @@ fun SettingsScreen(
                     }
                 }
 
-                // Conversation Standards (from Section 18)
+                // Conversation Standards
                 item {
                     Surface(
                         shape = RoundedCornerShape(22.dp),
@@ -473,7 +704,7 @@ fun SettingsScreen(
                     }
                 }
 
-                // Research grounding (from Section 19)
+                // Research grounding
                 item {
                     Surface(
                         shape = RoundedCornerShape(22.dp),

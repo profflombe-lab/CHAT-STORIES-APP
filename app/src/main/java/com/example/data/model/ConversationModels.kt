@@ -19,6 +19,7 @@ enum class ConversationStyle(
 ) {
     CASUAL("Casual", "Easy openers for relaxed moments", StyleCasual),
     FUNNY("Funny", "Light, honest laughs and mishaps", StyleFunny),
+    JOKING_REAL("Joking but Real", "Playful setup with an honest answer", StyleFlirty),
     ROMANTIC("Romantic", "Warmth, affection, and attraction", StyleRomantic),
     FLIRTY("Flirty", "Playful tension and teasing honesty", StyleFlirty),
     DIRECT("Direct", "Unfiltered questions people avoid", StyleDirect),
@@ -27,6 +28,35 @@ enum class ConversationStyle(
     HYPOTHETICAL("What If", "Imagined situations that reveal truth", StyleHypothetical),
     PERSONAL("Personal", "Stories from real lived experience", StylePersonal),
     CONTROVERSIAL("Debate", "Respectful disagreement on tough issues", StyleControversial)
+}
+
+enum class TalkAudience(
+    val id: String,
+    val label: String,
+    val shortLabel: String,
+    val description: String
+) {
+    GENERAL("general", "Anyone", "Anyone", "Open chats for friends, family, or anyone"),
+    BOYFRIEND("boyfriend", "Boyfriend", "Boyfriend", "Love, trust, money & future with him"),
+    GIRLFRIEND("girlfriend", "Girlfriend", "Girlfriend", "Feelings, plans & real life with her"),
+    HUSBAND("husband", "Husband", "Husband", "Married-life talk & home matters for him"),
+    WIFE("wife", "Wife", "Wife", "Married-life talk & home matters for her"),
+    MALE_FRIEND("male_friend", "Male Friend", "Bro Talk", "Honest hustle, brotherhood & debates"),
+    FEMALE_FRIEND("female_friend", "Female Friend", "Sister Talk", "Real dating, life & sisterly advice"),
+    NEW_FRIEND("new_friend", "New Friend", "New Friend", "Icebreakers & getting to know someone")
+}
+
+enum class ContentTypeFilter(val label: String) {
+    ALL("Both"),
+    QUESTIONS("Questions"),
+    SCENARIOS("Scenarios")
+}
+
+enum class SavedFolder(val id: String, val label: String) {
+    ALL("all", "All Saved"),
+    TONIGHT("tonight", "For Tonight"),
+    WEEKEND("weekend", "Weekend Talk"),
+    GROUP("group", "Group Chat")
 }
 
 enum class ItemKind { QUESTION, SCENARIO }
@@ -40,7 +70,9 @@ data class ConversationQuestion(
     val insight: String,
     val followUp: String,
     val perspectives: List<String> = emptyList(),
-    val isMature: Boolean = false
+    val isMature: Boolean = false,
+    val audiences: Set<TalkAudience> = setOf(TalkAudience.GENERAL),
+    val isCustom: Boolean = false
 )
 
 data class ConversationScenario(
@@ -53,7 +85,9 @@ data class ConversationScenario(
     val perspectives: List<String>,
     val stanceOptionA: String,
     val stanceOptionB: String,
-    val isMature: Boolean = false
+    val isMature: Boolean = false,
+    val audiences: Set<TalkAudience> = setOf(TalkAudience.GENERAL),
+    val isCustom: Boolean = false
 )
 
 data class ConversationTopic(
@@ -67,7 +101,8 @@ data class ConversationTopic(
     val questions: List<ConversationQuestion>,
     val scenarios: List<ConversationScenario>,
     val isMature: Boolean = false,
-    val isSensitive: Boolean = false
+    val isSensitive: Boolean = false,
+    val audiences: Set<TalkAudience> = setOf(TalkAudience.GENERAL)
 )
 
 data class ConversationCategory(
@@ -81,13 +116,15 @@ data class ConversationCategory(
     val isMature: Boolean = false,
     val isSensitive: Boolean = false,
     val sensitivityBanner: String? = null,
-    val topics: List<ConversationTopic>
+    val topics: List<ConversationTopic>,
+    val audiences: Set<TalkAudience> = setOf(TalkAudience.GENERAL)
 )
 
 data class SavedItemRecord(
     val itemId: String,
     val kind: ItemKind,
-    val savedAt: Long
+    val savedAt: Long,
+    val folder: String = SavedFolder.TONIGHT.id
 )
 
 data class DiscussedItemRecord(
@@ -96,6 +133,16 @@ data class DiscussedItemRecord(
     val discussedAt: Long,
     val partnerAStance: String? = null,
     val partnerBStance: String? = null
+)
+
+data class CustomCardRecord(
+    val id: String,
+    val kind: ItemKind,
+    val text: String,
+    val followUp: String,
+    val style: ConversationStyle,
+    val audience: TalkAudience,
+    val createdAt: Long
 )
 
 data class ResearchContextCard(

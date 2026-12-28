@@ -45,6 +45,7 @@ fun ScenariosScreen(
     onSetCategoryFilter: (String?) -> Unit,
     onToggleSave: (String, ItemKind) -> Unit,
     onSaveStances: (String, String?, String?) -> Unit,
+    onFeedback: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val listState = rememberLazyListState()
@@ -135,7 +136,7 @@ fun ScenariosScreen(
                 val discussed = state.discussedMap[scen.id]
                 ScenarioDilemmaCard(
                     scenario = scen,
-                    categoryLabel = cat?.shortTitle ?: "Real life",
+                    categoryLabel = if (scen.isCustom) "My Card" else cat?.shortTitle ?: "Real life",
                     accent = cat?.accent ?: MaterialTheme.colorScheme.primary,
                     partnerAName = state.prefs.partnerAName,
                     partnerBName = state.prefs.partnerBName,
@@ -144,6 +145,7 @@ fun ScenariosScreen(
                     isSaved = state.savedMap.containsKey(scen.id),
                     onToggleSave = { onToggleSave(scen.id, ItemKind.SCENARIO) },
                     onSaveStances = { a, b -> onSaveStances(scen.id, a, b) },
+                    onCopied = { onFeedback("Copied to clipboard") },
                     modifier = Modifier.padding(horizontal = 20.dp)
                 )
             }

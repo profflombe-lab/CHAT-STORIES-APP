@@ -12,7 +12,8 @@ import kotlinx.coroutines.flow.Flow
 data class SavedItemEntity(
     @PrimaryKey val itemId: String,
     val kind: String,
-    val savedAt: Long
+    val savedAt: Long,
+    val folder: String = "tonight"
 )
 
 @Entity(tableName = "discussed_items")
@@ -24,6 +25,17 @@ data class DiscussedItemEntity(
     val partnerBStance: String? = null
 )
 
+@Entity(tableName = "custom_cards")
+data class CustomCardEntity(
+    @PrimaryKey val id: String,
+    val kind: String,
+    val text: String,
+    val followUp: String,
+    val style: String,
+    val audience: String,
+    val createdAt: Long
+)
+
 @Dao
 interface ConversationDao {
     @Query("SELECT * FROM saved_items ORDER BY savedAt DESC")
@@ -31,6 +43,9 @@ interface ConversationDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSavedItem(item: SavedItemEntity)
+
+    @Query("UPDATE saved_items SET folder = :folder WHERE itemId = :itemId")
+    suspend fun updateSavedFolder(itemId: String, folder: String)
 
     @Query("DELETE FROM saved_items WHERE itemId = :itemId")
     suspend fun deleteSavedItem(itemId: String)
@@ -46,4 +61,19 @@ interface ConversationDao {
 
     @Query("DELETE FROM discussed_items")
     suspend fun clearAllDiscussedItems()
+
+    @Query("SELECT * FROM custom_cards ORDER BY createdAt DESC")
+    fun observeCustomCards(): Flow<List<CustomCardEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCustomCard(card: CustomCardEntity)
+
+    @Query("DELETE FROM custom_cards WHERE id = :id")
+    suspend fun deleteCustomCard(id: String)
+
+    @Query("DELETE FROM saved_items")
+    suspend fun clearAllSavedItems()
+
+    @Query("DELETE FROM custom_cards")
+    suspend fun clearAllCustomCards()
 }

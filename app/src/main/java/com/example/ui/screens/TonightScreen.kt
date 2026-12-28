@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Bookmark
@@ -33,9 +34,14 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontStyle
@@ -55,26 +62,36 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.model.ContentTypeFilter
 import com.example.data.model.ConversationStyle
 import com.example.data.model.ItemKind
+import com.example.data.model.TalkAudience
 import com.example.ui.components.EditorialImage
 import com.example.ui.components.StyleBadge
+import com.example.ui.components.audienceIconFor
+import com.example.ui.components.copyConversationText
 import com.example.ui.state.BetweenUsUiState
 
 @Composable
 fun TonightScreen(
     state: BetweenUsUiState,
-    onStartDeck: (categoryId: String?, style: ConversationStyle?) -> Unit,
+    onStartDeck: (categoryId: String?, style: ConversationStyle?, audience: TalkAudience, type: ContentTypeFilter) -> Unit,
+    onSetSetupAudience: (TalkAudience) -> Unit,
+    onSetSetupMood: (ConversationStyle?) -> Unit,
+    onSetSetupType: (ContentTypeFilter) -> Unit,
     onOpenCategory: (String) -> Unit,
     onOpenScenarios: (String?) -> Unit,
     onOpenSaved: () -> Unit,
     onOpenSettings: () -> Unit,
     onRefreshSpotlight: () -> Unit,
     onToggleSave: (String, ItemKind) -> Unit,
+    onFeedback: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val spotlight = state.spotlightQuestion
     var revealSpotlightInsight by remember(spotlight?.id) { mutableStateOf(false) }
+    val context = LocalContext.current
+    val setupMatchCount = state.countForSetup(state.setupAudience, state.setupMood, state.setupType)
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -133,7 +150,7 @@ fun TonightScreen(
                 }
             }
 
-            // Hero Banner Card with generated golden-hour coffee cups artwork
+            // Hero Banner Card
             item {
                 Surface(
                     modifier = Modifier
@@ -146,7 +163,7 @@ fun TonightScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .aspectRatio(16f / 10f)
+                            .aspectRatio(16f / 9.5f)
                     ) {
                         EditorialImage(
                             resId = R.drawable.img_hero_evening,
@@ -159,7 +176,7 @@ fun TonightScreen(
                                 .background(
                                     Brush.horizontalGradient(
                                         0f to Color(0xD91A110E),
-                                        0.58f to Color(0xA61A110E),
+                                        0.62f to Color(0xA61A110E),
                                         1f to Color(0x281A110E)
                                     )
                                 )
@@ -170,7 +187,7 @@ fun TonightScreen(
                                 .padding(20.dp),
                             verticalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Column(modifier = Modifier.fillMaxWidth(0.76f)) {
+                            Column(modifier = Modifier.fillMaxWidth(0.78f)) {
                                 Text(
                                     text = stringResource(R.string.hero_eyebrow),
                                     style = MaterialTheme.typography.labelSmall,
@@ -182,16 +199,16 @@ fun TonightScreen(
                                     style = MaterialTheme.typography.headlineLarge,
                                     color = Color(0xFFFFFBF6)
                                 )
-                                Spacer(modifier = Modifier.height(6.dp))
+                                Spacer(modifier = Modifier.height(5.dp))
                                 Text(
-                                    text = "${state.allQuestions.size} honest questions · ${state.allScenarios.size} real dilemmas",
+                                    text = "${state.allQuestions.size} questions · ${state.allScenarios.size} scenarios · ${state.categories.size} themes",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color(0xFFE8DDD4)
                                 )
                             }
 
                             Button(
-                                onClick = { onStartDeck(null, null) },
+                                onClick = { onStartDeck(null, null, TalkAudience.GENERAL, ContentTypeFilter.ALL) },
                                 shape = RoundedCornerShape(50),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = Color(0xFFFFFBF6),
@@ -216,55 +233,173 @@ fun TonightScreen(
                 }
             }
 
-            // Pick a Conversation Vibe (all 10 styles!)
+            // Quick Talk Setup Card (Audience + Mood + Content Type)
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "Pick tonight's vibe",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.padding(horizontal = 20.dp)
-                    )
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .testTag("quick_setup_card"),
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(vertical = 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        items(ConversationStyle.entries) { style ->
-                            Surface(
-                                modifier = Modifier
-                                    .clickable { onStartDeck(null, style) }
-                                    .testTag("vibe_chip_${style.name.lowercase()}"),
-                                shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, style.accent.copy(alpha = 0.28f))
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(8.dp)
-                                            .clip(CircleShape)
-                                            .background(style.accent)
+                        Column(modifier = Modifier.padding(horizontal = 18.dp)) {
+                            Text(
+                                text = "SET THE TABLE",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "Who are you talking to?",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 18.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(TalkAudience.entries) { audience ->
+                                val selected = state.setupAudience == audience
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { onSetSetupAudience(audience) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = audienceIconFor(audience),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    },
+                                    label = { Text(audience.shortLabel) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        selectedLeadingIconColor = MaterialTheme.colorScheme.primary
+                                    ),
+                                    modifier = Modifier.testTag("setup_audience_${audience.id}")
+                                )
+                            }
+                        }
+
+                        // Compact Mood row
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 18.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            item {
+                                FilterChip(
+                                    selected = state.setupMood == null,
+                                    onClick = { onSetSetupMood(null) },
+                                    label = { Text("Any mood") }
+                                )
+                            }
+                            items(ConversationStyle.entries) { style ->
+                                FilterChip(
+                                    selected = state.setupMood == style,
+                                    onClick = { onSetSetupMood(style) },
+                                    label = { Text(style.label) }
+                                )
+                            }
+                        }
+
+                        // Content Type switcher
+                        SingleChoiceSegmentedButtonRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp)
+                        ) {
+                            ContentTypeFilter.entries.forEachIndexed { idx, type ->
+                                SegmentedButton(
+                                    selected = state.setupType == type,
+                                    onClick = { onSetSetupType(type) },
+                                    shape = SegmentedButtonDefaults.itemShape(
+                                        index = idx,
+                                        count = ContentTypeFilter.entries.size
                                     )
-                                    Column {
-                                        Text(
-                                            text = style.label,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            text = style.description,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
+                                ) {
+                                    Text(type.label)
                                 }
                             }
+                        }
+
+                        Button(
+                            onClick = {
+                                onStartDeck(null, state.setupMood, state.setupAudience, state.setupType)
+                            },
+                            enabled = setupMatchCount > 0,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp)
+                                .testTag("setup_deal_deck_btn")
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Deal $setupMatchCount Cards for ${state.setupAudience.shortLabel}")
+                        }
+                    }
+                }
+            }
+
+            // Married Life Direct Access Row (Husband & Wife Affairs!)
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onOpenCategory("husband_affairs") }
+                            .testTag("shortcut_husband_affairs"),
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.25f))
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text(
+                                text = "MARRIED LIFE",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Husband\nAffairs",
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onOpenCategory("wife_affairs") }
+                            .testTag("shortcut_wife_affairs"),
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text(
+                                text = "MARRIED LIFE",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Wife\nAffairs",
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
                         }
                     }
                 }
@@ -281,8 +416,8 @@ fun TonightScreen(
                             .clickable { revealSpotlightInsight = !revealSpotlightInsight }
                             .testTag("spotlight_card"),
                         shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.48f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f))
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Column(modifier = Modifier.padding(20.dp)) {
                             Row(
@@ -302,6 +437,22 @@ fun TonightScreen(
                                     StyleBadge(style = spotlight.style)
                                 }
                                 Row {
+                                    IconButton(
+                                        onClick = {
+                                            copyConversationText(
+                                                context,
+                                                "Between Us",
+                                                "${spotlight.text}\nFollow-up: ${spotlight.followUp}"
+                                            ) { onFeedback("Copied to clipboard") }
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.ContentCopy,
+                                            contentDescription = "Copy card",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                     IconButton(
                                         onClick = { onToggleSave(spotlight.id, ItemKind.QUESTION) },
                                         modifier = Modifier.testTag("spotlight_save_btn")
@@ -385,16 +536,16 @@ fun TonightScreen(
                         onClick = onOpenSaved
                     )
                     StatTile(
-                        value = "${state.categories.size}",
-                        label = "Life themes",
+                        value = "${state.customCards.size}",
+                        label = "My cards",
                         accent = MaterialTheme.colorScheme.tertiary,
                         modifier = Modifier.weight(1f),
-                        onClick = { onStartDeck(null, null) }
+                        onClick = onOpenSaved
                     )
                 }
             }
 
-            // Featured Deck Banners using our generated illustrations!
+            // Curated Deck Artwork Row
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
@@ -539,58 +690,6 @@ fun TonightScreen(
                                         )
                                     }
                                 }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Scenarios Teaser CTA
-            item {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp)
-                        .clickable { onOpenScenarios(null) },
-                    shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(18.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "BOTH SIDES POLL",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.tertiary
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "Play ${state.allScenarios.size} real-life dilemmas",
-                                style = MaterialTheme.typography.headlineSmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Pick your stance secretly, then reveal together.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(48.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PlayArrow,
-                                    contentDescription = "Open scenarios",
-                                    tint = MaterialTheme.colorScheme.onPrimary
-                                )
                             }
                         }
                     }
